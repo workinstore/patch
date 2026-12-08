@@ -70,7 +70,7 @@ firebase.initializeApp(firebaseConfig);
 
   function update() {
     var p = current;
-    if (!p) { $("accessForm").classList.add("hidden"); showStatus("Jogo não encontrado ou removido."); return; }
+    if (!p) { $("accessForm").classList.add("hidden"); showStatus("Arquivo não encontrado ou removido."); return; }
     PatchTools.applyTheme(p.zipColor);
     if (!PatchTools.validLock(p.locked)) { render(p, p.links || []); return; }
     if (!unlockedLinks) {
@@ -82,7 +82,7 @@ firebase.initializeApp(firebaseConfig);
     render(p, unlockedLinks);
   }
 
-  /* Os links de jogos com senha ficam em vault/{id}/{chave}. A chave só é
+  /* Os links de arquivos com senha ficam em vault/{id}/{chave}. A chave só é
      obtida a partir da senha correta; senha errada = caminho inexistente. */
   function openVault(key) {
     return new Promise(function (resolve, reject) {
@@ -99,7 +99,7 @@ firebase.initializeApp(firebaseConfig);
   firebase.database().ref("patches/" + PATCH_ID).on("value", function (snap) {
     current = snap.val();
     update();
-  }, function () { $("accessForm").classList.add("hidden"); showStatus("Erro ao carregar o jogo."); });
+  }, function () { $("accessForm").classList.add("hidden"); showStatus("Erro ao carregar o arquivo."); });
 
   $("accessForm").onsubmit = async function (event) {
     event.preventDefault();
