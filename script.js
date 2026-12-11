@@ -132,7 +132,10 @@ async function readVault(id) {
 function mediaLabel(p) { return "DVD"; }
 window.checkCover = function (img) {
   const w = img.naturalWidth, h = img.naturalHeight;
-  if (w && h && Math.abs(w / h - 1) <= 0.08 && img.parentElement) img.parentElement.dataset.label = "CD";
+  const el = img.parentElement; if (!el) return;
+  const square = !!(w && h && Math.abs(w / h - 1) <= 0.08);
+  el.dataset.label = square ? "CD" : "DVD";
+  el.classList.toggle("cd", square && !!el.closest(".detail"));
 };
 
 function render() {
@@ -154,6 +157,7 @@ function render() {
       ${isAdmin ? `<div class="admin-actions">
         <button class="btn btn-ghost btn-sm" data-edit="${id}">Editar</button>
         <button class="btn btn-primary btn-sm" data-gen="${id}">ZIP</button>
+        <button class="btn btn-ghost btn-sm" data-dup="${id}">Duplicar</button>
         <button class="btn btn-danger btn-sm" data-del="${id}">Excluir</button></div>` : ""}
     </article>`).join("");
 }
@@ -164,6 +168,7 @@ $("grid").onclick = (e) => {
   const edit = e.target.dataset.edit, del = e.target.dataset.del;
   if (e.target.dataset.gen) return generatePage(e.target.dataset.gen);
   if (edit) return startEdit(edit);
+  if (e.target.dataset.dup) return openDuplicate(e.target.dataset.dup);
   if (del) { if (confirm("Excluir este jogo?")) rootRef.update({ ["patches/" + del]: null, ["vault/" + del]: null }).catch(err => alert("Erro ao excluir: " + err.message)); return; }
   const card = e.target.closest(".card");
   if (card) openDetail(card.dataset.id);
@@ -220,6 +225,50 @@ function openDetail(id) {
     }
   };
 }
+/* ===== DUPLICAR =====
+   Cria uma cópia do jogo com um NOVO código único obrigatório. */
+let dupSourceId = null;
+function codeTaken(code) {
+  const c = code.trim().toLowerCase();
+  return Object.values(patches).some(p => (p.code || "").trim().toLowerCase() === c);
+}
+function openDuplicate(id) {
+  const p = patches[id]; if (!p) return;
+  dupSourceId = id;
+  $("dupSource").textContent = p.title || "";
+  $("dupOrigCode").textContent = p.code || "";
+  $("dupCode").value = p.code || "";
+  $("dupError").textContent = "";
+  $("btnDupConfirm").disabled = false;
+  $("dupModal").classList.remove("hidden");
+  $("dupCode").focus(); $("dupCode").select();
+}
+$("btnCloseDup").onclick = () => $("dupModal").classList.add("hidden");
+$("dupForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!isAdmin) return;
+  const src = patches[dupSourceId]; if (!src) return;
+  const code = $("dupCode").value.trim();
+  if (!code) { $("dupError").textContent = "Informe o novo código."; return; }
+  if (code.toLowerCase() === (src.code || "").trim().toLowerCase()) { $("dupError").textContent = "Altere o código: ele precisa ser diferente do original."; return; }
+  if (codeTaken(code)) { $("dupError").textContent = "Já existe um jogo com este código."; return; }
+  $("btnDupConfirm").disabled = true;
+  $("dupError").textContent = "";
+  try {
+    const newId = db.push().key, now = Date.now();
+    const data = { ...src, code, createdAt: now, updatedAt: now };
+    const updates = { ["patches/" + newId]: data };
+    if (PatchTools.validLock(src.locked)) {
+      /* Mesma senha do original: copia o cofre com a mesma chave. */
+      const v = await readVault(dupSourceId);
+      if (v) updates["vault/" + newId] = { [v.key]: { links: v.links } };
+    }
+    await rootRef.update(updates);
+    $("dupModal").classList.add("hidden");
+    alert("Jogo duplicado com o código " + code + ". Agora você pode editá-lo, gerar o ZIP etc.");
+  } catch (err) { $("dupError").textContent = "Erro ao duplicar: " + err.message; $("btnDupConfirm").disabled = false; }
+};
+
 $("btnCloseDetail").onclick = () => $("detailModal").classList.add("hidden");
 document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", e => { if (e.target === m) m.classList.add("hidden"); }));
 
@@ -355,7 +404,7 @@ $("patchForm").onsubmit = async (e) => {
 
 resetForm();
 
-const BASE_PAGE_CSS = ":root{--bg:#07090a;--surface:#0e1211;--surface-2:#141a18;--border:#1f2a26;--text:#e6efe9;--muted:#8a9a92;--green:#22e07a;--green-dim:#15a85a;--glow:rgba(34,224,122,.25)}\n*{box-sizing:border-box;margin:0;padding:0}\nbody{background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;font-size:17px;line-height:1.5;min-height:100vh;display:flex;flex-direction:column;background-image:radial-gradient(ellipse at top,rgba(34,224,122,.08),transparent 55%)}\nmain{flex:1}\na{color:inherit;text-decoration:none}\n.wrap{width:min(1000px,92%);margin:0 auto}\n.topbar{border-bottom:1px solid var(--border);height:64px;display:flex;align-items:center}\n.brand{font-weight:700;font-size:1.4rem;letter-spacing:2px}\n.brand b,.brand span{color:var(--green)}\n.patch{display:grid;grid-template-columns:300px 1fr;gap:40px;padding:48px 0 60px}\n.dvd{position:relative;aspect-ratio:135/190;border-radius:4px;overflow:hidden;background:#000;box-shadow:0 20px 40px -10px var(--glow),0 6px 18px rgba(0,0,0,.6);border:1px solid var(--border)}\n.dvd::after{content:attr(data-label);position:absolute;top:0;left:0;right:0;background:var(--green);color:#03140a;font-weight:700;font-size:12px;letter-spacing:4px;text-align:center;padding:3px 0;z-index:2}\n.dvd img{width:100%;height:100%;object-fit:cover;display:block}\n.eyebrow{font-family:'JetBrains Mono',monospace;color:var(--green);font-size:13px;margin-bottom:6px}\nh1{font-size:clamp(2rem,5vw,2.8rem);line-height:1.1}\n.meta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:14px}\n.code{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--green);background:rgba(34,224,122,.08);border:1px solid rgba(34,224,122,.25);padding:3px 10px;border-radius:4px}\n.size{color:var(--muted);font-weight:600}\n.desc{color:var(--muted);white-space:pre-line;margin:20px 0 28px}\n.downloads h2{color:var(--green);letter-spacing:2px;text-transform:uppercase;font-size:15px;margin-bottom:12px}\n.dl{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:8px;margin-bottom:10px;background:var(--surface-2);transition:all .2s}\n.dl:hover{border-color:var(--green);box-shadow:0 0 20px var(--glow);transform:translateX(4px)}\n.dl span{font-weight:600}\n.dl b{background:var(--green);color:#03140a;padding:5px 12px;border-radius:6px;font-size:13px;letter-spacing:1px;white-space:nowrap}\n.muted{color:var(--muted)}\n.footer{border-top:1px solid var(--border);padding:20px 0;color:var(--muted);font-size:14px;text-align:center}\n@media(max-width:700px){.patch{grid-template-columns:1fr;gap:24px;padding:28px 0 40px}.dvd{max-width:220px;margin:0 auto;width:100%}}\n.hidden{display:none!important}\n.status{text-align:center;color:var(--muted);padding:80px 0}\nbody{-webkit-user-select:none;user-select:none}\n";
+const BASE_PAGE_CSS = ":root{--bg:#07090a;--surface:#0e1211;--surface-2:#141a18;--border:#1f2a26;--text:#e6efe9;--muted:#8a9a92;--green:#22e07a;--green-dim:#15a85a;--glow:rgba(34,224,122,.25)}\n*{box-sizing:border-box;margin:0;padding:0}\nbody{background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;font-size:17px;line-height:1.5;min-height:100vh;display:flex;flex-direction:column;background-image:radial-gradient(ellipse at top,rgba(34,224,122,.08),transparent 55%)}\nmain{flex:1}\na{color:inherit;text-decoration:none}\n.wrap{width:min(1000px,92%);margin:0 auto}\n.topbar{border-bottom:1px solid var(--border);height:64px;display:flex;align-items:center}\n.brand{font-weight:700;font-size:1.4rem;letter-spacing:2px}\n.brand b,.brand span{color:var(--green)}\n.patch{display:grid;grid-template-columns:300px 1fr;gap:40px;padding:48px 0 60px}\n.dvd{position:relative;aspect-ratio:135/190;border-radius:4px;overflow:hidden;background:#000;box-shadow:0 20px 40px -10px var(--glow),0 6px 18px rgba(0,0,0,.6);border:1px solid var(--border)}\n.dvd::after{content:attr(data-label);position:absolute;top:0;left:0;right:0;background:var(--green);color:#03140a;font-weight:700;font-size:12px;letter-spacing:4px;text-align:center;padding:3px 0;z-index:2}\n.dvd img{width:100%;height:100%;object-fit:cover;display:block}\n.eyebrow{font-family:'JetBrains Mono',monospace;color:var(--green);font-size:13px;margin-bottom:6px}\nh1{font-size:clamp(2rem,5vw,2.8rem);line-height:1.1}\n.meta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:14px}\n.code{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--green);background:rgba(34,224,122,.08);border:1px solid rgba(34,224,122,.25);padding:3px 10px;border-radius:4px}\n.size{color:var(--muted);font-weight:600}\n.desc{color:var(--muted);white-space:pre-line;margin:20px 0 28px}\n.downloads h2{color:var(--green);letter-spacing:2px;text-transform:uppercase;font-size:15px;margin-bottom:12px}\n.dl{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:8px;margin-bottom:10px;background:var(--surface-2);transition:all .2s}\n.dl:hover{border-color:var(--green);box-shadow:0 0 20px var(--glow);transform:translateX(4px)}\n.dl span{font-weight:600}\n.dl b{background:var(--green);color:#03140a;padding:5px 12px;border-radius:6px;font-size:13px;letter-spacing:1px;white-space:nowrap}\n.muted{color:var(--muted)}\n.footer{border-top:1px solid var(--border);padding:20px 0;color:var(--muted);font-size:14px;text-align:center}\n@media(max-width:700px){.patch{grid-template-columns:1fr;gap:24px;padding:28px 0 40px}.dvd{max-width:220px;margin:0 auto;width:100%}}\n.hidden{display:none!important}\n.status{text-align:center;color:var(--muted);padding:80px 0}\n.dvd.cd{aspect-ratio:1/1;align-self:start}\nbody{-webkit-user-select:none;user-select:none}\n";
 
 const PAGE_CSS = BASE_PAGE_CSS
   .replaceAll("rgba(34,224,122,.08)", "var(--accent-soft)")
@@ -454,9 +503,12 @@ firebase.initializeApp(firebaseConfig);
     document.title = p.title + " — Download";
     $("title").textContent = p.title;
     $("media").setAttribute("data-label", "DVD");
+    $("media").classList.remove("cd");
     $("cover").onload = function () {
       var w = this.naturalWidth, h = this.naturalHeight;
-      if (w && h && Math.abs(w / h - 1) <= 0.08) $("media").setAttribute("data-label", "CD");
+      var square = !!(w && h && Math.abs(w / h - 1) <= 0.08);
+      $("media").setAttribute("data-label", square ? "CD" : "DVD");
+      $("media").classList.toggle("cd", square);
     };
     $("cover").src = safe(p.cover);
     $("cover").alt = p.title;

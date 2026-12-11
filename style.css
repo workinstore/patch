@@ -174,3 +174,9 @@ input[type="color"]{height:44px;padding:4px;cursor:pointer}
 @media(max-width:380px){.zip-options{padding:12px}.color-custom{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:701px) and (max-width:1000px){.topbar-inner{height:auto;min-height:64px;flex-wrap:wrap;padding:10px 0}.top-actions{flex:1 1 100%}#search{max-width:none}}
 @media(prefers-reduced-motion:reduce){.spinner{animation-duration:2s}*{scroll-behavior:auto!important;transition:none!important}}
+
+/* Capa quadrada (CD) */
+.dvd.cd{aspect-ratio:1/1}
+.detail .dvd.cd{align-self:start}
+.admin-actions{flex-wrap:wrap}
+#dupForm .code{display:inline-block;max-width:100%;vertical-align:middle}

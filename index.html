@@ -127,6 +127,21 @@
     </form>
   </div>
 
+  <!-- Modal duplicar -->
+  <div id="dupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dupTitle">
+    <form id="dupForm" class="modal-box">
+      <h2 id="dupTitle">Duplicar jogo</h2>
+      <p class="muted">Duplicando: <b id="dupSource"></b></p>
+      <p class="muted">Código original: <span id="dupOrigCode" class="code"></span></p>
+      <label>Novo código único<input id="dupCode" required autocomplete="off"></label>
+      <p id="dupError" class="error" role="alert"></p>
+      <div class="form-actions">
+        <button type="button" id="btnCloseDup" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" id="btnDupConfirm" class="btn btn-primary">Duplicar</button>
+      </div>
+    </form>
+  </div>
+
   <!-- Modal detalhes -->
   <div id="detailModal" class="modal hidden">
     <div class="modal-box detail-box">
