@@ -34,6 +34,9 @@ async function sha256(t) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+let patches = {};
+
+function startCatalog() {
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const rootRef = firebase.database().ref();
@@ -41,7 +44,6 @@ const db = rootRef.child("patches");
 const vault = rootRef.child("vault"); /* links de jogos com senha: vault/{id}/{chave da senha} */
 
 const $ = (id) => document.getElementById(id);
-let patches = {};
 let isAdmin = false;
 
 const esc = (s = "") => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -157,6 +159,7 @@ function render() {
       ${isAdmin ? `<div class="admin-actions">
         <button class="btn btn-ghost btn-sm" data-edit="${id}">Editar</button>
         <button class="btn btn-primary btn-sm" data-gen="${id}">ZIP</button>
+        <a class="btn btn-ghost btn-sm" href="${esc(gamePageUrl(p.code))}" target="_blank" rel="noopener noreferrer" data-page="${id}">Ver página</a>
         <button class="btn btn-ghost btn-sm" data-dup="${id}">Duplicar</button>
         <button class="btn btn-danger btn-sm" data-del="${id}">Excluir</button></div>` : ""}
     </article>`).join("");
@@ -165,6 +168,7 @@ $("search").oninput = render;
 $("sortOrder").onchange = render;
 
 $("grid").onclick = (e) => {
+  if (e.target.closest("[data-page]")) return;
   const edit = e.target.dataset.edit, del = e.target.dataset.del;
   if (e.target.dataset.gen) return generatePage(e.target.dataset.gen);
   if (edit) return startEdit(edit);
@@ -404,6 +408,8 @@ $("patchForm").onsubmit = async (e) => {
 
 resetForm();
 
+}
+
 const BASE_PAGE_CSS = ":root{--bg:#07090a;--surface:#0e1211;--surface-2:#141a18;--border:#1f2a26;--text:#e6efe9;--muted:#8a9a92;--green:#22e07a;--green-dim:#15a85a;--glow:rgba(34,224,122,.25)}\n*{box-sizing:border-box;margin:0;padding:0}\nbody{background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif;font-size:17px;line-height:1.5;min-height:100vh;display:flex;flex-direction:column;background-image:radial-gradient(ellipse at top,rgba(34,224,122,.08),transparent 55%)}\nmain{flex:1}\na{color:inherit;text-decoration:none}\n.wrap{width:min(1000px,92%);margin:0 auto}\n.topbar{border-bottom:1px solid var(--border);height:64px;display:flex;align-items:center}\n.brand{font-weight:700;font-size:1.4rem;letter-spacing:2px}\n.brand b,.brand span{color:var(--green)}\n.patch{display:grid;grid-template-columns:300px 1fr;gap:40px;padding:48px 0 60px}\n.dvd{position:relative;aspect-ratio:135/190;border-radius:4px;overflow:hidden;background:#000;box-shadow:0 20px 40px -10px var(--glow),0 6px 18px rgba(0,0,0,.6);border:1px solid var(--border)}\n.dvd::after{content:attr(data-label);position:absolute;top:0;left:0;right:0;background:var(--green);color:#03140a;font-weight:700;font-size:12px;letter-spacing:4px;text-align:center;padding:3px 0;z-index:2}\n.dvd img{width:100%;height:100%;object-fit:cover;display:block}\n.eyebrow{font-family:'JetBrains Mono',monospace;color:var(--green);font-size:13px;margin-bottom:6px}\nh1{font-size:clamp(2rem,5vw,2.8rem);line-height:1.1}\n.meta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:14px}\n.code{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--green);background:rgba(34,224,122,.08);border:1px solid rgba(34,224,122,.25);padding:3px 10px;border-radius:4px}\n.size{color:var(--muted);font-weight:600}\n.desc{color:var(--muted);white-space:pre-line;margin:20px 0 28px}\n.downloads h2{color:var(--green);letter-spacing:2px;text-transform:uppercase;font-size:15px;margin-bottom:12px}\n.dl{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border:1px solid var(--border);border-radius:8px;margin-bottom:10px;background:var(--surface-2);transition:all .2s}\n.dl:hover{border-color:var(--green);box-shadow:0 0 20px var(--glow);transform:translateX(4px)}\n.dl span{font-weight:600}\n.dl b{background:var(--green);color:#03140a;padding:5px 12px;border-radius:6px;font-size:13px;letter-spacing:1px;white-space:nowrap}\n.muted{color:var(--muted)}\n.footer{border-top:1px solid var(--border);padding:20px 0;color:var(--muted);font-size:14px;text-align:center}\n@media(max-width:700px){.patch{grid-template-columns:1fr;gap:24px;padding:28px 0 40px}.dvd{max-width:220px;margin:0 auto;width:100%}}\n.hidden{display:none!important}\n.status{text-align:center;color:var(--muted);padding:80px 0}\n.dvd.cd{aspect-ratio:1/1;align-self:start}\nbody{-webkit-user-select:none;user-select:none}\n";
 
 const PAGE_CSS = BASE_PAGE_CSS
@@ -430,11 +436,9 @@ body{background-image:none}h1{font-size:2.8rem;overflow-wrap:anywhere;letter-spa
    A página gerada NÃO contém senha, hash nem dados do jogo: guarda apenas as
    credenciais padrão do Firebase e o ID, e busca tudo no Realtime Database ao abrir. */
 const GUARD_CODE = "/* ===== PROTE\u00c7\u00c3O B\u00c1SICA (bot\u00e3o direito e atalhos) ===== */\n(function () {\n  document.addEventListener(\"contextmenu\", function (e) { e.preventDefault(); });\n  document.addEventListener(\"dragstart\", function (e) { if (e.target.tagName === \"IMG\") e.preventDefault(); });\n  document.addEventListener(\"keydown\", function (e) {\n    var k = (e.key || \"\").toLowerCase(), c = e.ctrlKey || e.metaKey;\n    if (k === \"f12\" ||\n        (c && e.shiftKey && [\"i\", \"j\", \"c\", \"k\"].indexOf(k) > -1) ||\n        (c && [\"u\", \"s\", \"p\"].indexOf(k) > -1) ||\n        (e.metaKey && e.altKey && [\"i\", \"j\", \"c\", \"u\"].indexOf(k) > -1)) {\n      e.preventDefault(); e.stopPropagation(); return false;\n    }\n  }, true);\n})();\n";
-async function generatePage(id, fallback) {
-  const p = fallback || patches[id];
-  if (!id || !p) return;
-  const zip = new JSZip();
-  zip.file("index.html", `<!DOCTYPE html>
+function buildPageFiles(id, onlineCode = null) {
+  const files = {};
+  files["index.html"] = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
@@ -474,15 +478,16 @@ async function generatePage(id, fallback) {
   <script src="script.js"></script>
 </body>
 </html>
-`);
-  zip.file("style.css", PAGE_CSS);
-  zip.file("patch-tools.js", "(" + patchToolsExport.toString() + ")();");
+`;
+  files["style.css"] = PAGE_CSS;
+  files["patch-tools.js"] = "(" + patchToolsExport.toString() + ")();";
   /* O script.js do ZIP leva SOMENTE as credenciais padrão da página principal
      e o ID do jogo. Senha (hash), cor e demais dados vêm do Realtime Database. */
-  zip.file("script.js", GUARD_CODE + `
+  files["script.js"] = GUARD_CODE + `
 /* Página gerada pelo Workin' Downloads — senha, cor e dados vêm do Realtime Database */
 var firebaseConfig = ${JSON.stringify(firebaseConfig, null, 2)};
 var PATCH_ID = ${JSON.stringify(id)};
+var PAGE_CODE = ${JSON.stringify(onlineCode)};
 firebase.initializeApp(firebaseConfig);
 
 (function () {
@@ -532,6 +537,7 @@ firebase.initializeApp(firebaseConfig);
 
   function update() {
     var p = current;
+    if (PAGE_CODE !== null && p && p.visible !== true) p = null;
     if (!p) { $("accessForm").classList.add("hidden"); showStatus("Jogo não encontrado ou removido."); return; }
     PatchTools.applyTheme(p.zipColor);
     if (!PatchTools.validLock(p.locked)) { render(p, p.links || []); return; }
@@ -558,10 +564,34 @@ firebase.initializeApp(firebaseConfig);
     });
   }
 
-  firebase.database().ref("patches/" + PATCH_ID).on("value", function (snap) {
-    current = snap.val();
+  /* A página online usa a mesma consulta pública do catálogo: só jogos visíveis.
+     O ZIP mantém a leitura original pelo ID, inclusive para os jogos só ZIP. */
+  var gameQuery = PAGE_CODE === null
+    ? firebase.database().ref("patches/" + PATCH_ID)
+    : firebase.database().ref("patches").orderByChild("visible").equalTo(true);
+  gameQuery.on("value", function (snap) {
+    var previousId = PATCH_ID;
+    var previousLock = current && JSON.stringify(current.locked);
+    if (PAGE_CODE === null) current = snap.val();
+    else {
+      var match = Object.entries(snap.val() || {}).find(function (entry) {
+        return entry[1].visible === true && String(entry[1].code || "").trim() === PAGE_CODE;
+      });
+      PATCH_ID = match ? match[0] : null;
+      current = match ? match[1] : null;
+    }
+    if (PAGE_CODE !== null && (previousId !== PATCH_ID || previousLock !== (current && JSON.stringify(current.locked)) || !current)) {
+      if (unlockedKey && previousId) firebase.database().ref("vault/" + previousId + "/" + unlockedKey).off();
+      unlockedKey = null; unlockedLinks = null;
+      $("links").innerHTML = "";
+    }
     update();
-  }, function () { $("accessForm").classList.add("hidden"); showStatus("Erro ao carregar o jogo."); });
+  }, function () {
+    current = null; unlockedLinks = null;
+    $("links").innerHTML = "";
+    $("accessForm").classList.add("hidden");
+    showStatus("Erro ao carregar o jogo.");
+  });
 
   $("accessForm").onsubmit = async function (event) {
     event.preventDefault();
@@ -588,7 +618,16 @@ firebase.initializeApp(firebaseConfig);
     }
   };
 })();
-`);
+`;
+  return files;
+}
+
+async function generatePage(id, fallback) {
+  const p = fallback || patches[id];
+  if (!id || !p) return;
+  const zip = new JSZip();
+  const files = buildPageFiles(id);
+  Object.entries(files).forEach(([name, content]) => zip.file(name, content));
   const blob = await zip.generateAsync({ type: "blob" });
   const name = (p.code || p.title || "patch").replace(/[^a-z0-9_-]+/gi, "-");
   const a = document.createElement("a");
@@ -597,3 +636,35 @@ firebase.initializeApp(firebaseConfig);
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+
+
+/* Links usam sempre o domínio atual, sem domínio fixo e sem baixar ZIP. */
+function gamePageUrl(code) {
+  return window.location.origin + "/" + encodeURIComponent(String(code || "").trim()) + "/";
+}
+
+function routeGameCode(pathname) {
+  if (pathname === "/" || pathname === "/index.html") return null;
+  const match = pathname.match(/^\/([^/]+)\/?$/);
+  if (!match) return "";
+  try { return decodeURIComponent(match[1]); } catch { return ""; }
+}
+
+function startGamePage(code) {
+  const files = buildPageFiles(null, code);
+  const parsed = new DOMParser().parseFromString(files["index.html"], "text/html");
+  parsed.querySelectorAll("script, link[rel='stylesheet']").forEach(node => node.remove());
+  document.head.innerHTML = parsed.head.innerHTML;
+  document.body.className = "";
+  document.body.innerHTML = parsed.body.innerHTML;
+  const style = document.createElement("style");
+  style.textContent = files["style.css"];
+  document.head.appendChild(style);
+  const runtime = document.createElement("script");
+  runtime.textContent = "(function () {\n" + files["script.js"] + "\n})();";
+  document.body.appendChild(runtime);
+}
+
+const pageCode = routeGameCode(window.location.pathname);
+if (pageCode === null) startCatalog();
+else startGamePage(pageCode);
