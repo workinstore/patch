@@ -153,7 +153,7 @@ function render() {
   $("grid").innerHTML = list.map(([id, p]) => `
     <article class="card" data-id="${id}">
       <div class="dvd" data-label="${mediaLabel(p)}"><img src="${safeUrl(p.cover)}" alt="${esc(p.title)}" loading="lazy" onload="checkCover(this)"></div>
-      ${isAdmin ? `<span class="badge ${p.visible === false ? "badge-off" : ""}">${p.visible === false ? "Oculto · só ZIP" : "Visível"}</span>` : ""}
+      ${isAdmin ? `<span class="badge ${p.visible === false ? "badge-off" : ""}">${p.visible === false ? "Oculto no catálogo" : "Visível"}</span>` : ""}
       <h3 title="${esc(p.title)}">${esc(p.title)}</h3>
       <div class="meta"><span class="code">${esc(p.code)}</span><span class="size">${esc(p.size)} ${esc(p.unit)}</span></div>
       ${isAdmin ? `<div class="admin-actions">
@@ -537,7 +537,6 @@ firebase.initializeApp(firebaseConfig);
 
   function update() {
     var p = current;
-    if (PAGE_CODE !== null && p && p.visible !== true) p = null;
     if (!p) { $("accessForm").classList.add("hidden"); showStatus("Jogo não encontrado ou removido."); return; }
     PatchTools.applyTheme(p.zipColor);
     if (!PatchTools.validLock(p.locked)) { render(p, p.links || []); return; }
@@ -564,18 +563,18 @@ firebase.initializeApp(firebaseConfig);
     });
   }
 
-  /* A página online usa a mesma consulta pública do catálogo: só jogos visíveis.
-     O ZIP mantém a leitura original pelo ID, inclusive para os jogos só ZIP. */
+  /* A visibilidade controla apenas o catálogo. A página online consulta o código
+     sem filtrar visible; o ZIP mantém a leitura original pelo ID. */
   var gameQuery = PAGE_CODE === null
     ? firebase.database().ref("patches/" + PATCH_ID)
-    : firebase.database().ref("patches").orderByChild("visible").equalTo(true);
+    : firebase.database().ref("patches").orderByChild("code").equalTo(PAGE_CODE);
   gameQuery.on("value", function (snap) {
     var previousId = PATCH_ID;
     var previousLock = current && JSON.stringify(current.locked);
     if (PAGE_CODE === null) current = snap.val();
     else {
       var match = Object.entries(snap.val() || {}).find(function (entry) {
-        return entry[1].visible === true && String(entry[1].code || "").trim() === PAGE_CODE;
+        return String(entry[1].code || "").trim() === PAGE_CODE;
       });
       PATCH_ID = match ? match[0] : null;
       current = match ? match[1] : null;
