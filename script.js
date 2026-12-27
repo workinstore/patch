@@ -26,13 +26,8 @@ const firebaseConfig = {
   messagingSenderId: "717458444908",
   appId: "1:717458444908:web:8b6d7ffb3831b6cb12be49"
 };
-/* O e-mail do admin NÃO fica no código: guardamos só o hash SHA-256 dele.
-   Para trocar: gere o SHA-256 do novo e-mail (minúsculo) e cole abaixo. */
-const ADMIN_EMAIL_HASH = "5edfa2692bdacc5e6ee805c626c50cb44cebb065f092d9a1067d89f74dacd326";
-async function sha256(t) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
-}
+/* Mesmo administrador autorizado pelas regras do Realtime Database. */
+const ADMIN_UID = 'JKMUeXQi0cauPRz5rbMevkl9ju33';
 
 let patches = {};
 
@@ -53,7 +48,7 @@ $("year").textContent = new Date().getFullYear();
 
 /* ===== AUTENTICAÇÃO ===== */
 auth.onAuthStateChanged(async user => {
-  isAdmin = !!user && !!user.email && (await sha256(user.email.toLowerCase())) === ADMIN_EMAIL_HASH;
+  isAdmin = !!user && user.uid === ADMIN_UID;
   window.__ADMIN_UNLOCK = isAdmin;
   document.body.classList.toggle("is-admin", isAdmin);
   if (user && !isAdmin) auth.signOut();
@@ -78,8 +73,8 @@ $("loginForm").onsubmit = async (e) => {
   const email = $("lEmail").value.trim().toLowerCase();
   setLoading(true);
   try {
-    if ((await sha256(email)) !== ADMIN_EMAIL_HASH) throw new Error("x");
-    await auth.signInWithEmailAndPassword(email, $("lPass").value);
+    const credential = await auth.signInWithEmailAndPassword(email, $("lPass").value);
+    if (credential.user.uid !== ADMIN_UID) { await auth.signOut(); throw new Error("Acesso não autorizado."); }
     $("loginModal").classList.add("hidden");
     $("loginForm").reset();
     $("adminModal").classList.remove("hidden");
@@ -93,13 +88,20 @@ $("loginForm").onsubmit = async (e) => {
 /* ===== BANCO DE DADOS =====
    Visitantes só podem ler os jogos visíveis (consulta exigida pelas regras).
    O admin lê tudo. */
-let liveQuery = null, migrated = false;
+let liveQuery = null, migrated = false, detailId = null;
 function subscribe() {
   if (liveQuery) liveQuery.off();
+  detailId = null;
+  $("detailModal").classList.add("hidden");
+  $("detailContent").innerHTML = "";
   patches = {}; render();
   liveQuery = isAdmin ? db : db.orderByChild("visible").equalTo(true);
   liveQuery.on("value", snap => {
-    patches = snap.val() || {};
+    const nextPatches = snap.val() || {};
+    if (detailId && JSON.stringify(patches[detailId]) !== JSON.stringify(nextPatches[detailId])) {
+      detailId = null; $("detailModal").classList.add("hidden"); $("detailContent").innerHTML = "";
+    }
+    patches = nextPatches;
     render();
     if (isAdmin && !migrated) { migrated = true; migrateLegacy().catch(err => console.error(err)); }
   }, err => { $("status").textContent = "Erro ao carregar: " + err.message; $("status").classList.remove("hidden"); });
@@ -187,6 +189,8 @@ function linksHtml(links) {
 }
 function openDetail(id) {
   const p = patches[id]; if (!p) return;
+  detailId = id;
+  const detailIsCurrent = () => detailId === id && patches[id] === p && !!$("detailDownloads");
   const locked = PatchTools.validLock(p.locked);
   $("detailContent").innerHTML = `
     <div class="detail">
@@ -209,8 +213,8 @@ function openDetail(id) {
   $("detailModal").classList.remove("hidden");
   if (!locked) return;
   if (isAdmin) {
-    readVault(id).then(v => { $("detailDownloads").innerHTML = linksHtml(v ? v.links : []); })
-      .catch(err => { $("detailDownloads").innerHTML = `<p class="muted">Erro: ${esc(err.message)}</p>`; });
+    readVault(id).then(v => { if (!detailIsCurrent()) return; $("detailDownloads").innerHTML = linksHtml(v ? v.links : []); })
+      .catch(err => { if (!detailIsCurrent()) return; $("detailDownloads").innerHTML = `<p class="muted">Erro: ${esc(err.message)}</p>`; });
     return;
   }
   $("unlockForm").onsubmit = async (e) => {
@@ -220,9 +224,11 @@ function openDetail(id) {
     try {
       const key = await PatchTools.unlockKey($("unlockPass").value, p.locked);
       const snap = await vault.child(id + "/" + key).once("value");
+      if (!detailIsCurrent()) return;
       if (!snap.exists()) throw new Error("Senha incorreta. Tente novamente.");
       $("detailDownloads").innerHTML = linksHtml(snap.val().links || []);
     } catch (err) {
+      if (!detailIsCurrent()) return;
       $("unlockError").textContent = err.message;
       $("unlockPass").value = "";
       $("unlockBtn").disabled = false;
@@ -273,7 +279,7 @@ $("dupForm").onsubmit = async (e) => {
   } catch (err) { $("dupError").textContent = "Erro ao duplicar: " + err.message; $("btnDupConfirm").disabled = false; }
 };
 
-$("btnCloseDetail").onclick = () => $("detailModal").classList.add("hidden");
+$("btnCloseDetail").onclick = () => { detailId = null; $("detailModal").classList.add("hidden"); $("detailContent").innerHTML = ""; };
 document.querySelectorAll(".modal").forEach(m => m.addEventListener("click", e => { if (e.target === m) m.classList.add("hidden"); }));
 
 /* ===== FORMULÁRIO ADMIN ===== */
@@ -497,6 +503,16 @@ firebase.initializeApp(firebaseConfig);
   PatchTools.applyTheme(PatchTools.GREEN);
 
   var current = null, unlockedKey = null, unlockedLinks = null;
+  var activeVaultRef = null, vaultGeneration = 0, pendingVault = null;
+  function resetVault(id) {
+    vaultGeneration++;
+    if (activeVaultRef) activeVaultRef.off();
+    activeVaultRef = null;
+    if (pendingVault) { pendingVault(false); pendingVault = null; }
+    unlockedKey = null; unlockedLinks = null;
+    $("links").innerHTML = "";
+  }
+
 
   function showStatus(text) {
     $("status").textContent = text;
@@ -552,14 +568,25 @@ firebase.initializeApp(firebaseConfig);
   /* Os links de jogos com senha ficam em vault/{id}/{chave}. A chave só é
      obtida a partir da senha correta; senha errada = caminho inexistente. */
   function openVault(key) {
+    resetVault();
+    unlockedKey = key;
+    var generation = vaultGeneration;
+    activeVaultRef = firebase.database().ref("vault/" + PATCH_ID + "/" + key);
     return new Promise(function (resolve, reject) {
       var first = true;
-      firebase.database().ref("vault/" + PATCH_ID + "/" + key).on("value", function (snap) {
+      pendingVault = resolve;
+      activeVaultRef.on("value", function (snap) {
+        if (generation !== vaultGeneration) return;
         var v = snap.val();
-        if (first) { first = false; resolve(!!v); }
         unlockedLinks = v ? (v.links || []) : null;
-        if (!first && current) update();
-      }, function (err) { if (first) { first = false; reject(err); } });
+        if (first) { first = false; pendingVault = null; resolve(!!v); }
+        if (current) update();
+      }, function (err) {
+        if (generation !== vaultGeneration) return;
+        pendingVault = null; resetVault();
+        if (current) update();
+        reject(err);
+      });
     });
   }
 
@@ -579,15 +606,10 @@ firebase.initializeApp(firebaseConfig);
       PATCH_ID = match ? match[0] : null;
       current = match ? match[1] : null;
     }
-    if (PAGE_CODE !== null && (previousId !== PATCH_ID || previousLock !== (current && JSON.stringify(current.locked)) || !current)) {
-      if (unlockedKey && previousId) firebase.database().ref("vault/" + previousId + "/" + unlockedKey).off();
-      unlockedKey = null; unlockedLinks = null;
-      $("links").innerHTML = "";
-    }
+    if (previousId !== PATCH_ID || previousLock !== (current && JSON.stringify(current.locked)) || !current) resetVault();
     update();
   }, function () {
-    current = null; unlockedLinks = null;
-    $("links").innerHTML = "";
+    current = null; resetVault();
     $("accessForm").classList.add("hidden");
     showStatus("Erro ao carregar o jogo.");
   });
@@ -601,12 +623,12 @@ firebase.initializeApp(firebaseConfig);
     $("verifyState").classList.remove("hidden");
     $("accessForm").setAttribute("aria-busy", "true");
     try {
+      var requestedId = PATCH_ID, requestedLock = JSON.stringify(current.locked);
       var key = await PatchTools.unlockKey($("accessPassword").value, current.locked);
-      if (unlockedKey) firebase.database().ref("vault/" + PATCH_ID + "/" + unlockedKey).off();
-      unlockedKey = key;
+      if (!current || requestedId !== PATCH_ID || requestedLock !== JSON.stringify(current.locked)) throw new Error("O jogo foi atualizado. Tente novamente.");
       if (await openVault(key)) { $("accessPassword").value = ""; update(); }
       else {
-        firebase.database().ref("vault/" + PATCH_ID + "/" + key).off(); unlockedKey = null;
+        resetVault();
         $("accessError").textContent = "Senha incorreta. Tente novamente."; $("accessPassword").value = "";
       }
     } catch (error) { $("accessError").textContent = error.message; }
