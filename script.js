@@ -594,7 +594,11 @@ firebase.initializeApp(firebaseConfig);
      sem filtrar visible; o ZIP mantém a leitura original pelo ID. */
   var gameQuery = PAGE_CODE === null
     ? firebase.database().ref("patches/" + PATCH_ID)
-    : firebase.database().ref("patches").orderByChild("code").equalTo(PAGE_CODE);
+    : (PAGE_CODE ? firebase.database().ref("patches").orderByChild("code").equalTo(PAGE_CODE) : null);
+  if (!gameQuery) {
+    showStatus("Jogo não encontrado ou removido.");
+    return;
+  }
   gameQuery.on("value", function (snap) {
     var previousId = PATCH_ID;
     var previousLock = current && JSON.stringify(current.locked);
@@ -665,10 +669,14 @@ function gamePageUrl(code) {
 }
 
 function routeGameCode(pathname) {
-  if (pathname === "/" || pathname === "/index.html") return null;
-  const match = pathname.match(/^\/([^/]+)\/?$/);
+  let path = String(pathname || "");
+  if (path === "/" || path === "/index.html") return null;
+  /* Alguns servidores entregam /CODIGO/index.html; o código continua sendo
+     o único trecho da URL, sem consultar o Firebase com uma string vazia. */
+  path = path.replace(/\/index\.html\/?$/i, "");
+  const match = path.match(/^\/([^/]+)\/?$/);
   if (!match) return "";
-  try { return decodeURIComponent(match[1]); } catch { return ""; }
+  try { return decodeURIComponent(match[1]).trim(); } catch { return ""; }
 }
 
 function startGamePage(code) {
